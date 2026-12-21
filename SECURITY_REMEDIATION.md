@@ -127,6 +127,18 @@ Result: root `npm audit` **49 → 0**; runtime **10 → 0**; `studio/` **37 → 
 
 The items that still need a decision (eslint 9, Node 22 on Hostinger, gray-matter's js-yaml 3) are listed at the end of the log.
 
+## ✅ Tier 5: Hostinger scan of 2026-12-21 (branch `fix/security-deps-2`)
+The full log is in [VULN_FIX_LOG.md](VULN_FIX_LOG.md#round-2-hostinger-scan-of-2026-12-21).
+
+What changed:
+- **Lockfile repaired.** PR #2 bumped `next` to 15.5.31 and `nodemailer` in `package.json` only, so `npm ci` failed on main. Also took nodemailer to 10.6.10 and eslint-config-next to 15.5.31.
+- The unused `resend` package is removed, which drops postal-mime.
+- Same-major, version-scoped overrides for cross-spawn 7, flatted 3, js-yaml 3 and 4, semver 6 and minimatch 11.
+- **ESLint 8 → 9.** `.eslintrc.json` is replaced by a flat `eslint.config.mjs` with the same rules, and lint output is identical. This clears glob, rimraf, flat-cache and file-entry-cache.
+- The `/us-sled` fonts are now self-hosted through `next/font/local`, using byte-identical files. This fixes intermittent `next build` failures caused by Google Fonts.
+
+Result: root `npm audit` **8 → 0** (it was 1 critical); runtime stays **0**.
+
 ## Sequencing
 1. Tier 1 now (fast, safe) → commit → redeploy.
 2. Tier 2 on a branch when there's a half-day → verify with the driver → merge → redeploy.

@@ -190,10 +190,87 @@ The new `admin-smoke.mjs` proved this with 20/20 passing both **before** the cha
 
 | Item | Where | Runtime? | Recommendation |
 |---|---|---|---|
-| **eslint 8 → 9** (clears minimatch@3.1.5 and glob@7, which Hostinger may still list even though npm audit doesn't) | root devDeps | no | Do it as a separate small PR (flat-config migration). The advisory is withdrawn, so it's low priority. |
+| ~~**eslint 8 → 9**~~ **Done in Round 2** (below) | root devDeps | no | ✅ Flat config migration. glob@7 and rimraf are gone. |
 | **js-yaml@3.15.2 via gray-matter**: CVE-2026-53550 is only fixed in js-yaml 4.2+ | root | **yes** (files CMS) | Accept. Input is trusted (repo plus authenticated admins). If Hostinger keeps listing it, replace gray-matter with a v4-compatible frontmatter parser in its own PR. |
 | **sanity 5 → 6** (adm-zip, uuid 3/10, minimatch 10, @oclif/*, @sanity/cli*) | `studio/` only | no (never deployed) | Upgrade the Studio to sanity 6 in its own PR when convenient, then run `npm --prefix studio run dev` to check the Studio. |
 | **Hostinger Node version** | server | yes | It must be ≥ 20.9. **Switch to Node 22 LTS**, since Node 20 is EOL. |
 | Next 16 | root | yes | Not needed: 15.5.29 is a supported, patched line, and npm audit reports 0. |
 
 Hostinger also lists a few packages by its own advisory database (minimatch@3, glob@7, js-yaml@3). Expect those to remain after the rescan until the eslint 9 and gray-matter decisions above are made.
+
+---
+
+# Round 2: Hostinger scan of 2026-12-21
+
+Branch `fix/security-deps-2`, cut from `main` at 47c06c8f, which includes PR #1 and Hostinger's own PR #2. The scan reported 15 findings across 8 packages. Package manager and verification approach are the same as Round 1, and every phase ran the same gate:
+- clean `npm ci`
+- lint and tsc, diffed against the baseline
+- build
+- route regression (full tree and pruned production)
+- email smoke
+- admin smoke
+- full and runtime `npm audit`
+
+## Baseline (main + PR #2)
+
+| Gate | Result |
+|---|---|
+| `npm ci` on main | **Fails**. PR #2 (hostinger[bot]) changed `package.json` (next 15.5.31, nodemailer ^10.6.8) without updating `package-lock.json`. The baseline was taken on the previous lockfile tree. |
+| `npm run build` | **Intermittently fails** with a `next/font` TypeError: `Cannot read properties of null (reading '1')`. Fixed below. |
+| lint / tsc | 12 / 7 (pre-existing, same as Round 1) |
+| build / routes / email / admin | 123/123 · 114/114 · 21/21 · 20/20 |
+| `npm audit` full / runtime | **8** (1 critical cross-spawn, 6 moderate, 1 low) / **0** |
+
+## Findings → fix
+
+| Hostinger finding | Pulled by | Runtime? | Fix | Now |
+|---|---|---|---|---|
+| cross-spawn 7.0.6 → 7.1.1 (1 Critical, 2 High) | eslint | no | override `cross-spawn@7: ^7.1.2` (eslint 9 still depends on it) | **7.1.2** |
+| js-yaml 3.15.2 → 3.15.3 | **gray-matter** | **yes** | override `js-yaml@3: ^3.15.3` | **3.15.3** |
+| js-yaml 4.3.2 → 4.3.3 | eslint / @eslint/eslintrc | no | override `js-yaml@4: ^4.3.3` | **4.3.3** |
+| flatted 3.4.2 → 3.6.1 | flat-cache ← eslint | no | override `flatted@3: ^3.6.1` | **3.6.1** |
+| semver 6.3.1 → 6.3.2 | eslint-plugin-react / import / babel (via eslint-config-next) | no | override **`semver@6`**: ^6.3.2. The suggested unscoped `"semver": "^6.3.2"` was **rejected**, because it would downgrade the runtime semver 7.8.6 (used by jsonwebtoken and sharp) across a major version. | **6.3.2** (7.8.6 untouched) |
+| minimatch 11.0.9 → 11.0.10 | @typescript-eslint/typescript-estree | no | override **`minimatch@11`**: ^11.0.20. The suggested unscoped `"minimatch": "^11.0.10"` was **rejected**, because it would force eslint's minimatch 3 up a major version. | **11.0.20** (3.1.5 untouched; not flagged) |
+| glob 7.2.3 → 14 (MAJOR) | rimraf 3 ← flat-cache 3 ← eslint 8 | no | No override. Removed by **eslint 9**, whose flat-cache 4 doesn't use rimraf. | **gone** |
+| postal-mime 2.7.4 → 4 (MAJOR) | **resend**, which is **unused** (never imported; present since the initial commit). The latest resend still pins postal-mime 2.x. | no | **Removed `resend`** | **gone** |
+| eslint 8.57.1 → 9 (MAJOR) | direct devDep | no | **eslint 9.39.5** plus `@eslint/eslintrc` 3. `.eslintrc.json` is replaced by a flat `eslint.config.mjs`. | **9.39.5** |
+
+Overrides are version-keyed and same-major only. Nothing was force-overridden across a major version, and `npm audit fix --force` was not used.
+
+## Phase notes
+
+**Phase 0: fonts (commit a00bd706).** Google Fonts intermittently returns extension-less `fonts.gstatic.com/l/font?kit=…` URLs. In testing, that happened on 1 in 15 requests for Plus Jakarta Sans. Next 15.5's `next/font/google` loader runs `/\.(woff|woff2|eot|ttf|otf)$/.exec(url)[1]` on those URLs and crashes. 15.5.31 has the same code.
+
+The fix moves `/us-sled`'s three fonts (Hanken Grotesk, Plus Jakarta Sans and Spline Sans Mono, all SIL OFL 1.1) to `next/font/local`. The woff2 files are **SHA-identical** to the ones the previous build served, and the CSS variables are unchanged.
+
+Checks:
+- /us-sled pixel diff: 0.02%, sub-pixel anti-aliasing only.
+- Route regression: 0 diffs.
+
+**Phase 1 (commit 72da8921).** Regenerated the lockfile for PR #2's versions. Also bumped `nodemailer` to ^10.6.10 and `eslint-config-next` to 15.5.31, matching `next`. `npm ci` works again.
+
+**Phase 2 (commit a06cbf7b).** Removed resend and added the overrides above. Audit 8 → 5; the 5 that remained were all eslint 8.
+
+**Phase 3.** ESLint 9 with a flat config (`FlatCompat` over `next/core-web-vitals`, same 4 rules off). Lint output is **identical to the ESLint 8 baseline**: the same 12 errors at the same file, line, column and rule.
+
+ESLint 9 changed the `reportUnusedDisableDirectives` default to `"warn"`. That surfaced 79 warnings, all "unused `eslint-disable @next/next/no-img-element`", which are redundant because that rule is off. The config sets it back to ESLint 8's `"off"` instead of editing 40+ files.
+
+`next lint` prints a deprecation notice; it's removed in Next 16, where you switch to the `eslint` CLI.
+
+## Final results (npm ci from the committed lockfile)
+
+| Check | Result |
+|---|---|
+| `npm ci` | OK (489 packages) |
+| lint / tsc | 12 / 7, **identical to the baseline** |
+| build | 123/123 |
+| route regression (full tree / pruned prod) | 114/114, **0 diffs** |
+| email smoke | 21/21, **IDENTICAL** |
+| admin smoke | 20/20 |
+| `npm audit` full / runtime | **8 → 0** / **0 → 0** |
+
+## Still open
+
+- `minimatch@3.1.5` (eslint 9 and its plugins). Not in this scan, and outside npm's advisory range.
+- `js-yaml@3` via gray-matter. Patched to 3.15.3; the Round 1 note about the 4.2-only advisory still applies.
+- `studio/` (sanity 5 → 6) and Node 22 on Hostinger: unchanged from Round 1.

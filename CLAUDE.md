@@ -94,6 +94,8 @@ Set in `.env.local`:
 
 - Path alias `@/*` maps to the repo root (`tsconfig.json`).
 - Next 15: `params`/`searchParams` are Promises in pages **and** route handlers, so type them as `Promise<{…}>` and `await` them.
-- Dependency security: `package.json` `overrides` are **same-major only**. Never force a cross-major override. See [VULN_FIX_LOG.md](VULN_FIX_LOG.md).
+- Dependency security: `package.json` `overrides` are **same-major only**. Never force a cross-major override. Use version-keyed entries (`"semver@6": …`) when another major of the same package also exists. See [VULN_FIX_LOG.md](VULN_FIX_LOG.md).
+- Lint uses ESLint 9 with a flat config: [eslint.config.mjs](eslint.config.mjs), which wraps `next/core-web-vitals` via `FlatCompat`. There is no `.eslintrc*`.
+- The `/us-sled` fonts are self-hosted (`next/font/local`, [app/us-sled/fonts.ts](app/us-sled/fonts.ts)). `next/font/google` intermittently breaks `next build` on Next 15.5, so don't switch them back.
 - Industry/service pages and most interactive sections are Client Components (`"use client"`); content listing/detail pages are Server Components.
 - Media is heavily optimised — GIFs are converted to WebM/MP4 (`components/AutoplayVideo.tsx`, `scripts/fix-gifs.mjs`) and images to WebP/AVIF; `next.config.mjs` sets long immutable cache headers for `_next/static` and public media. Prefer video over GIF for new motion assets.
